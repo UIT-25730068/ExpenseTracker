@@ -11,4 +11,5 @@ func routes(_ app: Application) throws {
         .grouped(UserPayload.guardMiddleware())
     try protected.register(collection: MeController())
     try protected.register(collection: CategoryController())
+    try protected.register(collection: ExpenseController())
 }
