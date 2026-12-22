@@ -1,0 +1,15 @@
+# Xcode / SwiftPM
+xcuserdata/
+DerivedData/
+.build/
+.swiftpm/
+*.xcuserstate
+Package.resolved
+.DS_Store
+
+# Backend local database
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+tools/
