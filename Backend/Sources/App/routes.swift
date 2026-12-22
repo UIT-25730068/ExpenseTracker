@@ -10,4 +10,5 @@ func routes(_ app: Application) throws {
         .grouped(JWTUserAuthenticator())
         .grouped(UserPayload.guardMiddleware())
     try protected.register(collection: MeController())
+    try protected.register(collection: CategoryController())
 }
