@@ -1,7 +1,7 @@
 import Foundation
 import ExpenseTrackerShared
 
-/// Offline-first: the UI only ever reads the local store. Writes land locally first and are
+/// Offline-first: the UI only ever reads the local store. Writes land locally first (queued) and are
 /// uploaded by `sync()`; remote changes are merged in with delta sync (`updatedSince`).
 final class ExpenseRepositoryImpl: ExpenseRepository {
     private let api: APIClient
@@ -18,30 +18,42 @@ final class ExpenseRepositoryImpl: ExpenseRepository {
 
     func save(_ expense: Expense) async throws {
         try await store.saveLocally(expense)
-        await pushPending() // best effort; failures stay queued
     }
 
     func delete(id: UUID) async throws {
         try await store.markPendingDelete(id: id)
-        await pushPending()
     }
 
+    /// Push first (so local edits are not overwritten), then pull. The first failure is reported
+    /// after both halves had their chance to run.
     func sync() async throws {
-        await pushPending()
+        var failure: Error?
+        do {
+            try await pushPending()
+        } catch {
+            failure = error
+        }
         do {
             let query = ExpenseListQuery(updatedSince: await store.checkpoint(), includeDeleted: true)
             let dtos = try await api.send(.expenses(query), as: [ExpenseDTO].self)
             try await store.apply(remote: dtos)
         } catch {
-            throw DomainError(error)
+            failure = failure ?? error
         }
+        if let failure { throw DomainError(failure) }
     }
 
-    /// Uploads queued changes in order. Offline → stop and keep the queue; other per-item failures
-    /// are skipped so one bad row cannot block the rest.
-    private func pushPending() async {
-        guard let pending = try? await store.pendingExpenses() else { return }
-        for item in pending {
+    /// Uploads queued changes in order.
+    /// - offline / signed out: stop, keep the queue
+    /// - 4xx: the server rejected this row → mark it `failed` (shown to the user, not retried)
+    /// - 5xx and other transient errors: keep queued, report after the loop so the engine backs off
+    private func pushPending() async throws {
+        let blockedCategories = try await store.pendingCategoryIDs()
+        var transientError: Error?
+
+        for item in try await store.pendingExpenses() {
+            // Its category has not reached the server yet; uploading now would be rejected.
+            if blockedCategories.contains(item.categoryID) { continue }
             do {
                 switch item.syncStatus {
                 case .pendingUpsert:
@@ -55,14 +67,21 @@ final class ExpenseRepositoryImpl: ExpenseRepository {
                         // Already gone on the server: that is the desired end state.
                     }
                     try await store.removeRecord(id: item.id)
-                case .synced:
+                case .synced, .failed:
                     break
                 }
-            } catch APIError.transport {
-                return
-            } catch {
-                continue
+            } catch let error as APIError {
+                switch error {
+                case .transport, .unauthorized:
+                    throw error
+                case .http(let status, let message) where (400..<500).contains(status):
+                    try await store.markFailed(id: item.id,
+                                               message: message ?? "The server rejected this change (\(status)).")
+                default:
+                    transientError = transientError ?? error
+                }
             }
         }
+        if let transientError { throw transientError }
     }
 }
