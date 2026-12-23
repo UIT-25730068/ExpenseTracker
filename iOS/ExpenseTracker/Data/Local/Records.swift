@@ -16,6 +16,7 @@ final class ExpenseRecord {
     var notes: String?
     var updatedAt: Date
     var syncStatusRaw: String
+    var syncError: String?
 
     init(expense: Expense) {
         self.id = expense.id
@@ -40,6 +41,7 @@ final class ExpenseRecord {
         notes = expense.notes
         updatedAt = expense.updatedAt
         syncStatusRaw = expense.syncStatus.rawValue
+        syncError = expense.syncError
     }
 
     var syncStatus: SyncStatus { SyncStatus(rawValue: syncStatusRaw) ?? .synced }
@@ -50,7 +52,8 @@ final class ExpenseRecord {
             location = ExpenseLocation(name: locationName, latitude: latitude, longitude: longitude, address: locationAddress)
         }
         return Expense(id: id, title: title, amount: amount, date: date, categoryID: categoryID,
-                       location: location, notes: notes, updatedAt: updatedAt, syncStatus: syncStatus)
+                       location: location, notes: notes, updatedAt: updatedAt, syncStatus: syncStatus,
+                       syncError: syncError)
     }
 }
 
@@ -70,6 +73,8 @@ final class CategoryRecord {
     var icon: String
     var colorHex: String
     var isDefault: Bool
+    /// Default value lets SwiftData migrate stores created by the Day 1 build.
+    var syncStatusRaw: String = SyncStatus.synced.rawValue
 
     init(_ category: ExpenseCategory) {
         self.id = category.id
@@ -77,6 +82,7 @@ final class CategoryRecord {
         self.icon = category.icon
         self.colorHex = category.colorHex
         self.isDefault = category.isDefault
+        self.syncStatusRaw = category.syncStatus.rawValue
     }
 
     func apply(_ category: ExpenseCategory) {
@@ -84,9 +90,12 @@ final class CategoryRecord {
         icon = category.icon
         colorHex = category.colorHex
         isDefault = category.isDefault
+        syncStatusRaw = category.syncStatus.rawValue
     }
 
+    var syncStatus: SyncStatus { SyncStatus(rawValue: syncStatusRaw) ?? .synced }
+
     func toDomain() -> ExpenseCategory {
-        ExpenseCategory(id: id, name: name, icon: icon, colorHex: colorHex, isDefault: isDefault)
+        ExpenseCategory(id: id, name: name, icon: icon, colorHex: colorHex, isDefault: isDefault, syncStatus: syncStatus)
     }
 }
