@@ -3,15 +3,11 @@ import SwiftUI
 struct ExpenseRow: View {
     let expense: Expense
     let category: ExpenseCategory?
+    @ScaledMetric(relativeTo: .body) private var badgeSize: CGFloat = 40
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: category?.icon ?? "questionmark.circle")
-                .font(.title3)
-                .foregroundStyle(.white)
-                .frame(width: 40, height: 40)
-                .background(Color(hex: category?.colorHex ?? "#8E8E93"), in: Circle())
-                .accessibilityHidden(true)
+            CategoryBadge(category: category, size: badgeSize)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(expense.title).font(.body.weight(.medium)).lineLimit(1)
@@ -24,16 +20,29 @@ struct ExpenseRow: View {
                 Text(CurrencyFormatter.string(from: expense.amount))
                     .font(.body.weight(.semibold))
                     .monospacedDigit()
-                if expense.syncStatus != .synced {
-                    Label("Waiting to sync", systemImage: "arrow.triangle.2.circlepath")
-                        .labelStyle(.iconOnly)
-                        .font(.caption2)
-                        .foregroundStyle(.orange)
-                }
+                statusIcon
             }
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private var statusIcon: some View {
+        switch expense.syncStatus {
+        case .pendingUpsert, .pendingDelete:
+            Image(systemName: "arrow.triangle.2.circlepath")
+                .font(.caption2)
+                .foregroundStyle(.orange)
+                .accessibilityLabel("Waiting to sync")
+        case .failed:
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.caption2)
+                .foregroundStyle(.red)
+                .accessibilityLabel("Sync failed")
+        case .synced:
+            EmptyView()
+        }
     }
 
     private var subtitle: String {
