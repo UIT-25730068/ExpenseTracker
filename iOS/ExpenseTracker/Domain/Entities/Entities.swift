@@ -13,6 +13,8 @@ struct ExpenseCategory: Identifiable, Equatable, Hashable, Sendable {
     var icon: String
     var colorHex: String
     var isDefault: Bool
+    /// `.pendingUpsert` for a custom category created offline that has not reached the server yet.
+    var syncStatus: SyncStatus = .synced
 }
 
 struct ExpenseLocation: Equatable, Hashable, Sendable {
@@ -26,6 +28,8 @@ enum SyncStatus: String, Sendable {
     case synced
     case pendingUpsert
     case pendingDelete
+    /// The server rejected this change (4xx). It is not retried until the user edits or discards it.
+    case failed
 }
 
 struct Expense: Identifiable, Equatable, Sendable {
@@ -39,6 +43,8 @@ struct Expense: Identifiable, Equatable, Sendable {
     var notes: String?
     var updatedAt: Date
     var syncStatus: SyncStatus
+    /// Why the server rejected the last upload (only meaningful when `syncStatus == .failed`).
+    var syncError: String? = nil
 }
 
 /// Pure, testable filtering + sorting. Applied in memory over the local store (offline-first).
@@ -50,6 +56,13 @@ struct ExpenseFilter: Equatable, Sendable {
     var minAmount: Int64?
     var maxAmount: Int64?
     var sort: ExpenseSort = .dateDesc
+
+    /// Number of active filter criteria (search text and sort order are not counted).
+    var activeCriteriaCount: Int {
+        (categoryIDs.isEmpty ? 0 : 1)
+            + (from != nil || to != nil ? 1 : 0)
+            + (minAmount != nil || maxAmount != nil ? 1 : 0)
+    }
 
     func matches(_ expense: Expense) -> Bool {
         if !categoryIDs.isEmpty, !categoryIDs.contains(expense.categoryID) { return false }
