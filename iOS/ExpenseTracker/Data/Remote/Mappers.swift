@@ -11,6 +11,12 @@ extension ExpenseCategory {
     }
 }
 
+extension UpsertCategoryRequest {
+    init(category: ExpenseCategory) {
+        self.init(id: category.id, name: category.name, icon: category.icon, colorHex: category.colorHex)
+    }
+}
+
 extension ExpenseLocation {
     init(dto: LocationDTO) {
         self.init(name: dto.name, latitude: dto.latitude, longitude: dto.longitude, address: dto.address)
