@@ -13,6 +13,16 @@ extension Endpoint {
     static let me = Endpoint(method: .get, path: "me")
     static let categories = Endpoint(method: .get, path: "categories")
 
+    /// `POST /categories` is idempotent on the client-generated id (safe to retry after going offline).
+    static func upsertCategory(_ body: UpsertCategoryRequest) throws -> Endpoint {
+        try .json(.post, "categories", body)
+    }
+
+    static func deleteCategory(id: UUID, reassignTo: UUID?) -> Endpoint {
+        Endpoint(method: .delete, path: "categories/\(id.uuidString)",
+                 queryItems: reassignTo.map { [URLQueryItem(name: "reassignTo", value: $0.uuidString)] } ?? [])
+    }
+
     static func expenses(_ query: ExpenseListQuery) -> Endpoint {
         Endpoint(method: .get, path: "expenses", queryItems: query.queryItems)
     }

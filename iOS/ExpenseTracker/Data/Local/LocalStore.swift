@@ -23,14 +23,58 @@ actor LocalStore {
         }
     }
 
+    /// Merges the server's list. Categories created offline that are not uploaded yet are kept.
     func replaceCategories(_ categories: [ExpenseCategory]) throws {
         let existing = try modelContext.fetch(FetchDescriptor<CategoryRecord>())
         let byID = Dictionary(uniqueKeysWithValues: existing.map { ($0.id, $0) })
         let incoming = Set(categories.map(\.id))
-        for record in existing where !incoming.contains(record.id) { modelContext.delete(record) }
+        for record in existing where !incoming.contains(record.id) && record.syncStatus == .synced {
+            modelContext.delete(record)
+        }
         for category in categories {
             if let record = byID[category.id] { record.apply(category) } else { modelContext.insert(CategoryRecord(category)) }
         }
+        try modelContext.save()
+    }
+
+    func saveCategoryLocally(_ category: ExpenseCategory) throws {
+        var pending = category
+        pending.syncStatus = .pendingUpsert
+        if let record = try categoryRecord(id: category.id) {
+            record.apply(pending)
+        } else {
+            modelContext.insert(CategoryRecord(pending))
+        }
+        try modelContext.save()
+    }
+
+    func pendingCategories() throws -> [ExpenseCategory] {
+        try modelContext.fetch(FetchDescriptor<CategoryRecord>())
+            .filter { $0.syncStatus == .pendingUpsert }
+            .map { $0.toDomain() }
+    }
+
+    func pendingCategoryIDs() throws -> Set<UUID> {
+        Set(try pendingCategories().map(\.id))
+    }
+
+    func markCategorySynced(id: UUID) throws {
+        guard let record = try categoryRecord(id: id) else { return }
+        record.syncStatusRaw = SyncStatus.synced.rawValue
+        try modelContext.save()
+    }
+
+    func removeCategory(id: UUID) throws {
+        if let record = try categoryRecord(id: id) {
+            modelContext.delete(record)
+            try modelContext.save()
+        }
+    }
+
+    /// Moves local expenses (synced or still pending) from one category to another.
+    func reassignExpenses(from old: UUID, to new: UUID) throws {
+        let affected = try modelContext.fetch(FetchDescriptor<ExpenseRecord>(predicate: #Predicate { $0.categoryID == old }))
+        for record in affected { record.categoryID = new }
         try modelContext.save()
     }
 
@@ -43,9 +87,10 @@ actor LocalStore {
             .map { $0.toDomain() }
     }
 
+    /// Changes waiting for upload. Rows the server rejected (`.failed`) are not retried automatically.
     func pendingExpenses() throws -> [Expense] {
         try modelContext.fetch(FetchDescriptor<ExpenseRecord>())
-            .filter { $0.syncStatus != .synced }
+            .filter { $0.syncStatus == .pendingUpsert || $0.syncStatus == .pendingDelete }
             .map { $0.toDomain() }
     }
 
@@ -54,6 +99,7 @@ actor LocalStore {
         var pending = expense
         pending.updatedAt = Date()
         pending.syncStatus = .pendingUpsert
+        pending.syncError = nil
         if let record = try record(id: expense.id) {
             record.apply(pending)
         } else {
@@ -65,6 +111,7 @@ actor LocalStore {
     func markPendingDelete(id: UUID) throws {
         guard let record = try record(id: id) else { return }
         record.syncStatusRaw = SyncStatus.pendingDelete.rawValue
+        record.syncError = nil
         record.updatedAt = Date() // so last-write-wins can compare it with remote changes
         try modelContext.save()
     }
@@ -73,7 +120,15 @@ actor LocalStore {
     func markSynced(id: UUID, pushedVersion: Date, serverUpdatedAt: Date) throws {
         guard let record = try record(id: id), record.updatedAt == pushedVersion else { return }
         record.syncStatusRaw = SyncStatus.synced.rawValue
+        record.syncError = nil
         record.updatedAt = serverUpdatedAt
+        try modelContext.save()
+    }
+
+    func markFailed(id: UUID, message: String) throws {
+        guard let record = try record(id: id) else { return }
+        record.syncStatusRaw = SyncStatus.failed.rawValue
+        record.syncError = message
         try modelContext.save()
     }
 
@@ -123,6 +178,12 @@ actor LocalStore {
 
     private func record(id: UUID) throws -> ExpenseRecord? {
         var descriptor = FetchDescriptor<ExpenseRecord>(predicate: #Predicate { $0.id == id })
+        descriptor.fetchLimit = 1
+        return try modelContext.fetch(descriptor).first
+    }
+
+    private func categoryRecord(id: UUID) throws -> CategoryRecord? {
+        var descriptor = FetchDescriptor<CategoryRecord>(predicate: #Predicate { $0.id == id })
         descriptor.fetchLimit = 1
         return try modelContext.fetch(descriptor).first
     }
