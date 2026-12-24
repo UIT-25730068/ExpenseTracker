@@ -3,11 +3,21 @@
 Personal expense tracker: **SwiftUI** iOS app + **Vapor** backend, sharing request/response types and validation
 rules through a local Swift package. Works **offline-first**.
 
-<!-- Add after recording (see scripts/demo.sh):
-![Expense list](docs/screenshots/list.png)
-![Add expense](docs/screenshots/form.png)
-[Demo video](docs/demo.mp4)
--->
+## Demo
+
+[▶ Watch the demo video](docs/demo.mp4)
+
+| Sign in | Expenses | Add expense | Location |
+|:--:|:--:|:--:|:--:|
+| <img src="docs/screenshots/login.png" width="180"> | <img src="docs/screenshots/list.png" width="180"> | <img src="docs/screenshots/form.png" width="180"> | <img src="docs/screenshots/location.png" width="180"> |
+
+| Categories | Filters | Offline | Dark mode |
+|:--:|:--:|:--:|:--:|
+| <img src="docs/screenshots/categories.png" width="180"> | <img src="docs/screenshots/filters.png" width="180"> | <img src="docs/screenshots/offline.png" width="180"> | <img src="docs/screenshots/dark.png" width="180"> |
+
+**iPad (split view)**
+
+<img src="docs/screenshots/ipad.png" width="520">
 
 ## Features
 
