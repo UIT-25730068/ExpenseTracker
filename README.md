@@ -25,9 +25,22 @@ rules through a local Swift package. Works **offline-first**.
 - Add, edit and delete expenses: title, amount (VND), date, category, location (MapKit), notes
 - Predefined categories + **custom categories** (name, SF Symbol, color); deleting a category in use asks where its expenses should go
 - List grouped per day with daily subtotals and a total; **sort** (date, amount, title), **search** (title / notes / place, diacritic-insensitive), **filter** (categories, period presets or custom range, amount range)
-- **Offline support**: everything works without a connection; changes are queued and synced when the network is back
+- **Offline support**: after the first sign-in everything works without a connection except registration/login and deleting a category; changes are queued and synced when the network is back
 - iPhone and iPad (split view), portrait and landscape, Dark Mode, Dynamic Type
-- Validation with inline messages; every failure path has user-facing feedback
+- Validation with inline field errors, alerts for failed actions and a status banner for sync problems
+
+## Assignment coverage
+
+| Requirement | Where |
+|---|---|
+| Email/password registration & login | `AuthController` (bcrypt + JWT), Keychain token store, `AuthView` |
+| Add expenses (title, date, amount, category, location, notes) with validation and edge cases | `ExpenseFormView`, shared `ValidationRules` (identical rules on client and server) |
+| Predefined categories, choose one, create custom ones | `DefaultCategories`, `CategoryPickerView`, `NewCategoryView` |
+| Listing with sort, filter, edit and delete | `ExpenseListView`, `FilterView`, swipe actions, detail view |
+| Modern, responsive UI | iPad split view, portrait/landscape, Dark Mode, Dynamic Type |
+| Testing and graceful error handling | `docs/TESTING.md`, unit tests in three suites, inline errors, alerts, sync banner |
+| README: setup, architecture, demo | this file |
+| Backend of my choice, run locally | Vapor + SQLite, no deployment needed (see [Run it](#run-it)) |
 
 ## Repository layout
 
@@ -37,12 +50,20 @@ ExpenseTracker.xcworkspace        Open this in Xcode (iOS app + backend + shared
 ├── Backend/                      Vapor 4 + Fluent + SQLite + JWT
 ├── iOS/                          SwiftUI app (MVVM + Clean Architecture), project.yml for XcodeGen
 ├── scripts/                      seed.sh (demo data), demo.sh (screenshots / screen recording)
-└── docs/                         TESTING.md, screenshots
+└── docs/                         TESTING.md, screenshots, demo video
 ```
+
+## Where to look first
+
+- `iOS/ExpenseTracker/Data/Sync/SyncEngine.swift`: offline sync (coalescing, connectivity triggers, back-off)
+- `iOS/ExpenseTracker/Data/Repositories/ExpenseRepositoryImpl.swift`: write queue and upload failure classification
+- `Packages/ExpenseTrackerShared/Sources/ExpenseTrackerShared/Validation.swift`: rules shared by client and server
+- `Backend/Sources/App/Controllers/ExpenseController.swift`: filtering, idempotent create, soft delete, delta sync
+- `iOS/ExpenseTrackerTests/ExpenseRepositoryTests.swift`: offline behaviour tested on an in-memory SwiftData store
 
 ## Requirements
 
-- Xcode 16+ (iOS 17 SDK), Swift 5.9+
+- macOS 13+ with Xcode 16 (the app targets iOS 17), Swift 5.9+
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen) only if you change `iOS/project.yml` (the generated project is committed)
 
 ## Run it
@@ -55,8 +76,10 @@ swift run App serve --hostname 0.0.0.0 --port 8080
 # health check: curl http://localhost:8080/health
 ```
 
+The first run downloads and compiles the dependencies, which takes a few minutes (about 4 on my machine).
 SQLite is created next to where you run it (`expense-tracker.sqlite`); migrations and the predefined categories are
-applied on start. Optional env vars: `JWT_SECRET`, `DATABASE_PATH`, `PORT`.
+applied on start. Optional env vars: `JWT_SECRET`, `DATABASE_PATH`, `PORT`. The default `JWT_SECRET` is for local
+development only; the server refuses to start in production without one.
 
 **2. Demo data (optional)**
 
@@ -70,10 +93,17 @@ applied on start. Optional env vars: `JWT_SECRET`, `DATABASE_PATH`, `PORT`.
 open ExpenseTracker.xcworkspace   # run the ExpenseTracker scheme on an iOS 17+ simulator
 ```
 
-The API URL defaults to `http://localhost:8080` (`API_BASE_URL` in `iOS/Config/Info-Extra.plist`, or an environment
-variable in the Xcode scheme). On a physical device use your Mac's LAN IP.
+Sign in with `demo@example.com` / `password123` (after `seed.sh`), or register a new account.
 
-> If you ran an older build of the app, delete it from the simulator first (the local database schema changed).
+The API URL defaults to `http://localhost:8080` (`API_BASE_URL` in `iOS/Config/Info-Extra.plist`, or an environment
+variable in the Xcode scheme). On a physical device use your Mac's LAN IP instead.
+
+**Troubleshooting**
+
+- *The app cannot reach the server*: make sure the backend is running and `curl http://localhost:8080/health` works.
+- *Port 8080 is in use*: start the backend with another `--port` and change `API_BASE_URL` accordingly.
+- *The app crashes at launch after switching between builds*: delete the app from the simulator (the local database
+  schema is not migrated across incompatible versions).
 
 ## Tests
 
@@ -84,6 +114,8 @@ variable in the Xcode scheme). On a physical device use your Mac's LAN IP.
 ```
 
 See [docs/TESTING.md](docs/TESTING.md) for what is covered and the manual device/offline checklist.
+
+All suites pass on Xcode 16.1.
 
 ## API
 
@@ -156,14 +188,12 @@ Core (URLSession client, Keychain token store, connectivity monitor, MapKit help
 - Renaming a custom category is not in the UI yet (the API supports `PUT /categories/:id`).
 - Conflict resolution is last-write-wins; there is no per-field merge.
 - Only one currency (VND).
+- No CI yet, and the project has only been built and run on macOS.
 
-## Roadmap
+## What I'd do next
 
-- [x] Backend: auth, categories, expenses, filter/sort/search, delta sync, tests
-- [x] iOS foundation: networking, Keychain, login/registration, offline-first list
-- [x] Add/edit form with validation, category picker and custom categories, MapKit location picker
-- [x] Filters (category, period, amount), per-day grouping with totals
-- [x] Sync engine: connectivity monitoring, coalescing, back-off, failed-state handling
-- [x] iPad split view, landscape, Dark Mode, Dynamic Type
-- [x] Unit tests for domain logic, view models, repositories and sync engine
-- [ ] Demo video and screenshots (`scripts/demo.sh`)
+- Token refresh and a password reset flow
+- Pagination / windowed loading for very large histories
+- Rename custom categories in the UI (the API already supports it)
+- Surface sync conflicts to the user instead of resolving them silently
+- GitHub Actions running the shared, backend and iOS test suites
